@@ -94,25 +94,10 @@ class axi_transaction extends uvm_sequence_item;
     super.new(name);
   endfunction
 
-  //-------------------------------------------------------------------------
-  // do_print: controls what `print and `uvm_info print.out show.
-  //           We delegate to the standard printer so nothing custom needed.
-  //-------------------------------------------------------------------------
-  virtual function void do_print(uvm_printer printer);
-    printer.print_generic("axi_transaction", "axi_transaction", -1, "", get_fields());
-  endfunction
-
-  // Return associative array of field names → values, used by do_print.
-  protected function uvm_field_value_t get_fields();
-    uvm_field_value_t f;
-    f["addr"]             = addr;
-    f["data"]             = data;
-    f["strb"]             = strb;
-    f["is_write"]         = is_write;
-    f["resp"]             = resp;
-    f["wait_state_hint"]  = wait_state_hint;
-    return f;
-  endfunction
+  // do_print is provided automatically by `uvm_object_utils — the field macros
+  // register each field with the base class's printer so `print and sprint()
+  // show addr, data, strb, is_write, resp, and wait_state_hint correctly.
+  // No override needed here.
 
 endclass : axi_transaction
 
