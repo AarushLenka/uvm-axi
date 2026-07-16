@@ -1,0 +1,8 @@
+*.log
+xcelium.d/
+*.vdb
+*.diag
+INCA_libs/
+.DS_Store
+*.swp
+sim/logs/
