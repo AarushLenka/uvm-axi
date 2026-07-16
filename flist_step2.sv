@@ -1,3 +1,4 @@
+uvm/seqlib/axi_transaction.sv
 uvm/agents/axi_sequencer.sv
 uvm/agents/axi_driver.sv
 uvm/seqlib/axi_base_seq.sv

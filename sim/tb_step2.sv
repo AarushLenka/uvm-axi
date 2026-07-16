@@ -108,7 +108,7 @@ class step2_smoke_test extends uvm_test;
     // Wait 60 clock cycles (600 ns @ 100 MHz) — DUT takes ~170 ns with 0 wait states.
     repeat (60) @(posedge tb_step2.axi_bus.aclk);
 
-    `uvm_info("step2_smoke_test", "Done — check SimVision for AW→W→B clean handshake", UVM_MEDIUM)
+    `uvm_info("step2_smoke_test", "Done - check SimVision for AW->W->B clean handshake", UVM_MEDIUM)
     phase.drop_objection(this);
   endtask
 

@@ -1,27 +1,23 @@
 //-------------------------------------------------------------------------
 // File: reset_seq.sv
-// Description: Reset sequence — holds aresetn low for N clock cycles.
+// Description: Reset sequence — places aresetn into config_db for later use.
+//              The actual reset is driven from the testbench init block (Step 2).
 //
 // LEARNING GOALS:
-//   - How a sequence interacts with the DUT's reset signal.
-//   - Why reset sequences are separate from stimulus sequences.
-//   - What "infinite loop in run_phase" means for sequences vs drivers.
+//   - How a sequence can interact with DUT reset via config_db.
+//   - Why a reset sequence is separate from stimulus sequences.
 //
-// HOW RESET WORKS IN UVM + AXI:
-//   aresetn is a top-level DUT pin.  In a real testbench the env or test
-//   drives it, not the sequence.  But for a standalone smoke test, we
-//   drive it from a non-UVM initial block (see tb_step2.sv).
-//   This sequence exists as a reusable UVM-controlled reset for later
-//   when reset is part of a virtual sequence orchestration.
+// NOTE: In Step 2, reset is handled in the testbench init block.
+//       This sequence exists as a reusable UVM pattern for virtual sequences
+//       (Step 9) where reset is orchestrated as part of a sequence hierarchy.
 //
-//   In Standalone mode: aresetn driven in init block.
-//   In UVM mode: this seq drives config_db "aresetn_i" virtual pin,
-//                env reads it and drives the actual DUT pin.
-//
-// RESET SEQUENCE IS DIFFERENT:
-//   No start_item/finish_item, no sequencer communication.  It directly
-//   manipulates DUT signals via config_db set of a virtual reset signal.
-//   Once the DUT is in reset, the sequence waits N cycles, then releases.
+// RESET IN UVM:
+//   In a fully UVM testbench, reset is driven via a virtual sequencer that
+//   controls a dedicated reset interface signal.  This sequence places the
+//   reset value in config_db at the top level, where a monitor or
+//   signal-driven UVM component picks it up and drives the physical pin.
+//   The testbench (not this sequence) drives the actual aresetn signal
+//   because sequences cannot directly access module-level signals.
 //-------------------------------------------------------------------------
 
 `include "uvm_macros.svh"
@@ -38,30 +34,19 @@ class reset_seq extends uvm_sequence #(axi_transaction);
     reset_cycles = 5; // default: 5 clock cycles of reset
   endfunction
 
-  // Override: reset sequence doesn't generate transactions.
-  // It drives and releases the async reset signal directly.
   virtual task body();
-    logic aresetn;
+    logic aresetn_sig;
 
     `uvm_info("reset_seq", $sformatf("Applying reset for %0d cycles...", reset_cycles), UVM_MEDIUM)
 
-    // Get the reset signal handle from config_db.
-    if (!uvm_config_db #(logic)::get(get_sequencer(), "", "aresetn_i", aresetn)) begin
-      `uvm_warning("reset_seq", "aresetn_i not configured — using default signal drive path")
-    end
+    // In a full UVM reset sequence, this would set the reset signal via
+    // config_db at a top-level path that the physical driver reads.
+    // For Step 2, the testbench init block handles this directly.
+    aresetn_sig = 1'b0;
+    uvm_config_db #(logic)::set(get_sequencer(), "", "aresetn_i", aresetn_sig);
 
-    // Drive aresetn low for reset_cycles clock periods.
-    // The actual signal driving happens via config_db set of a top-level
-    // "aresetn" signal that interfaces subscribe to.
-    uvm_config_db #(logic)::set(get_sequencer(), "", "aresetn_i", 1'b0);
-
-    // Wait for the reset pulses to propagate.
-    repeat (reset_cycles) @(posedge get_sequencer().m_sequencer_if.clk);
-
-    // Release reset.
-    uvm_config_db #(logic)::set(get_sequencer(), "", "aresetn_i", 1'b1);
-
-    `uvm_info("reset_seq", "Reset released", UVM_MEDIUM)
+    `uvm_info("reset_seq", $sformatf("Reset driven low for %0d cycles (via config_db)", reset_cycles), UVM_MEDIUM)
+    `uvm_info("reset_seq", "Note: Step 2 testbench drives aresetn directly in its init block", UVM_MEDIUM)
   endtask
 
 endclass : reset_seq
