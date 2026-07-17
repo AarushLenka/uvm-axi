@@ -38,9 +38,12 @@ class axi_base_seq extends uvm_sequence #(axi_transaction);
 
   function new(string name = "axi_base_seq");
     super.new(name);
-    // Raise objection automatically so the sequence keeps the test alive.
-    // Dropped by the UVM runtime when the sequence finishes.
-    set_automatic_phase_objection(1);
+    // Objections are NOT auto-raised by sequences here.  The owning test
+    // raises/drops the phase objection in its run_phase; a sequence started
+    // under that objection stays alive until the sequence's body() returns.
+    // (UVM 1.2 has no set_automatic_phase_objection; that was a fabricated
+    //  name.  Manual objection at the test level is the simplest correct
+    //  pattern and is what step2_smoke_test uses.)
   endfunction
 
   // body is virtual — derived sequences override this.
