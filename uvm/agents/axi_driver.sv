@@ -164,19 +164,24 @@ class axi_driver extends uvm_driver #(axi_transaction);
     // Wait one cycle for reset to fully settle before driving first transaction.
     @(vif.drv_cb);
 
+    // Assert BREADY now and hold it through the whole transaction.  The DUT
+    // will not lower BVALID until it sees BREADY high on a posedge where
+    // BVALID is also high.  If we never assert BREADY, the B handshake never
+    // completes and the driver deadlocks waiting for BVALID to fall.  This is
+    // the single most common AXI driver bug — assert BREADY early, hold it.
+    vif.drv_cb.bready  <= 1'b1;
+
     vif.drv_cb.awaddr  <= tx.addr;
     vif.drv_cb.awvalid <= 1'b1;
 
     // Wait for slave to assert awready.  The wait() suspends this task until
-    // the condition is true.  When it becomes true, we are on the clock edge
-    // where both awvalid (our) and awready (DUT's) were high.
+    // the condition is true.  AXI rule: both VALID and READY must be high on
+    // the SAME posedge for the handshake to complete.
     wait (vif.drv_cb.awready === 1'b1);
 
-    // KEY: advance one full clock edge before deasserting.
-    // The handshake completed on the previous edge.  Deasserting NOW (on the
-    // same cycle we saw awready) is technically safe IF we deassert AFTER
-    // the clock edge samples both signals as 1.  But the safe pattern is to
-    // wait one more edge to guarantee the slave has committed the capture.
+    // Advance one full clock edge before deasserting.  The handshake completed
+    // on the edge where wait() resumed.  We deassert on the NEXT edge so the
+    // slave has a clean full cycle of (VALID & READY) before VALID drops.
     @(vif.drv_cb);
     vif.drv_cb.awvalid <= 1'b0;
     vif.drv_cb.awaddr  <= '0;
@@ -199,16 +204,17 @@ class axi_driver extends uvm_driver #(axi_transaction);
     vif.drv_cb.wstrb   <= '0;
 
     // Phase 3: B response — wait for slave to drive bvalid.
-    // The slave holds bvalid high until we drive bready.  We already set
-    // bready=1 at the start (held continuously).  When bvalid arrives, the
-    // handshake completes on the next posedge.
+    // BREADY is already high (asserted at the top).  When BVALID rises, the
+    // handshake completes on the next posedge where both are high.
     wait (vif.drv_cb.bvalid === 1'b1);
 
-    // Capture response before deasserting bready.
+    // Capture response.  bresp is a clocking-block input sampled at the edge.
     tx.resp = vif.drv_cb.bresp;
 
+    // Advance one edge so the slave sees (BVALID & BREADY) high for a full
+    // cycle, then deassert BREADY.  After this edge the slave clears BVALID.
     @(vif.drv_cb);
-    vif.drv_cb.bready <= 1'b0;
+    vif.drv_cb.bready  <= 1'b0;
 
     // Wait for bvalid to deassert (handshake fully settled before next transaction).
     wait (vif.drv_cb.bvalid === 1'b0);
