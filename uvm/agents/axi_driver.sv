@@ -90,6 +90,11 @@ class axi_driver extends uvm_driver #(axi_transaction);
   //   - Optionally idle (wait_state_hint).
   //-----------------------------------------------------------------------
   task run_phase(uvm_phase phase);
+    // Local declarations MUST precede all statements (Xcelium is strict about
+    // decl-before-stmt in non-ANSI task bodies).  `tx` is the reusable clone
+    // handle, refreshed on every loop iteration inside the forever block below.
+    axi_transaction tx;
+
     super.run_phase(phase);
 
     // Hold *valid low until the first transaction arrives.  The clocking
@@ -104,10 +109,6 @@ class axi_driver extends uvm_driver #(axi_transaction);
     vif.drv_cb.arvalid <= '0;
     vif.drv_cb.rready  <= '0;
 
-    // One reusable clone handle; refreshed each iteration.  Declared before
-    // the first statement so it is always parsed as a type-based declaration
-    // (not misread as a mid-block assignment).
-    axi_transaction tx;
     forever begin
       // get_next_item: blocks until a sequence calls start_item/finish_item.
       // Returns a handle to the next transaction item.
