@@ -15,7 +15,12 @@
 //   - R  : read data      (RDATA, RRESP, RVALID, RREADY)
 //
 // SLVERR (2'b10) is the only non-OKAY response used in this project.
+//
+// TIMESTAMP: `timescale must precede every other construct in the file so the
+// interface inherits a time unit.  Xcelium aborts elaboration (CUMSTS) if any
+// module/interface in the design lacks a timescale while others have one.
 //-------------------------------------------------------------------------
+`timescale 1ns/1ps
 
 `ifndef AXI_IF_SV
 `define AXI_IF_SV

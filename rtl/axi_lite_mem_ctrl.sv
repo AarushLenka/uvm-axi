@@ -15,7 +15,12 @@
 //   0x0000_0000 - 0x0000_0FFF : register bank (4 KB, 32 x 32-bit regs)
 //   0x0001_0000 - 0x0001_0FFF : SRAM        (4 KB, 256 x 32-bit words)
 //   all other addresses       : SLVERR
+//
+// TIMESTAMP: `timescale first so this module has a time unit.  Xcelium aborts
+// elaboration (CUMSTS) when modules without a timescale are mixed with ones
+// that have it.
 //-------------------------------------------------------------------------
+`timescale 1ns/1ps
 
 module axi_lite_mem_ctrl
 #(
