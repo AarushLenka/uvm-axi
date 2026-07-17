@@ -104,6 +104,10 @@ class axi_driver extends uvm_driver #(axi_transaction);
     vif.drv_cb.arvalid <= '0;
     vif.drv_cb.rready  <= '0;
 
+    // One reusable clone handle; refreshed each iteration.  Declared before
+    // the first statement so it is always parsed as a type-based declaration
+    // (not misread as a mid-block assignment).
+    axi_transaction tx;
     forever begin
       // get_next_item: blocks until a sequence calls start_item/finish_item.
       // Returns a handle to the next transaction item.
@@ -111,7 +115,6 @@ class axi_driver extends uvm_driver #(axi_transaction);
 
       // Clone so the driver can mutate fields (e.g. fill in resp) without
       // corrupting the original in the sequence's queue.
-      axi_transaction tx;
       $cast(tx, req.clone());
 
       // Drive whichever channel the transaction describes.

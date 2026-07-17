@@ -26,6 +26,11 @@
 `timescale 1ns/1ps
 `include "uvm_macros.svh"
 import uvm_pkg::*;
+import axi_pkg::*;
+
+// step2_env and step2_smoke_test live here at $unit scope.  They reference
+// axi_sequencer / axi_driver / single_write_seq, all members of axi_pkg, made
+// visible by the import above.
 
 //-------------------------------------------------------------------------
 // step2_env — minimal container: sequencer + driver.  No monitor/scoreboard.
