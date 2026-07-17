@@ -1,26 +1,26 @@
 //-------------------------------------------------------------------------
 // File: tb_step2.sv
-// Description: Step 2 UVM layer — env, test, and run_test bootstrap.
-//              Companion to tb_step2_core.sv (physical layer).
+// Description: Step 2 testbench — physical layer + UVM layer in one file.
 //
-// HOW TO COMPILE:
-//   xrun -uvm -f flist_step2.sv
+// WHY ONE FILE, NOT TWO:
+//   UVM testbenches are conventionally one compilation unit: classes at $unit
+//   scope (above any module), then a single top module that owns the clock,
+//   reset, interface, DUT, and the bootstrap `initial` that calls run_test().
+//   Splitting the bootstrap `initial begin` into its own file made it sit at
+//   file scope (outside any module) — illegal in SV, and it desyncs the parser.
+//   Keeping it all here means classes are visible to the module (same unit) and
+//   the `initial` is legally inside a module.
 //
-// HOW TO READ THIS FILE:
-//   1. step2_env         — holds sequencer + driver, wires vif via config_db.
-//   2. step2_smoke_test  — uvm_test that builds the env and starts the sequence.
-//   3. initial block     — sets the vif handle in config_db, then calls run_test.
+// HOW TO COMPILE (clean worklib first):
+//   rm -rf xcelium.d INCA_libs
+//   xrun -uvm -f flist_step2.sv -l sim/logs/tb_step2.log +UVM_TESTNAME=step2_smoke_test
 //
 // THE CONFIG_DB CHAIN:
-//   tb_step2.sv initial:   uvm_config_db #(virtual axi_if)::set(uvm_root::get(), "*", "vif", tb_step2.axi_bus)
-//         ↓
-//   step2_env::build:      get -> set to "driver_h"
-//         ↓
-//   axi_driver::build:     get -> driver accesses vif.drv_cb.*
-//
-//   Using "virtual axi_if" (FULL interface, not just the clocking block)
-//   lets us pass the complete handle.  The driver then uses vif.drv_cb
-//   to access the clocking block signals.
+//   module tb_step2 initial:  set(uvm_root::get(), "*", "vif", tb_step2.axi_bus)
+//         |
+//   step2_env::build:         get -> set to "driver_h"
+//         |
+//   axi_driver::build:         get -> driver uses vif.drv_cb.*
 //-------------------------------------------------------------------------
 
 `timescale 1ns/1ps
@@ -28,7 +28,7 @@
 import uvm_pkg::*;
 
 //-------------------------------------------------------------------------
-// step2_env — sequencer + driver.  No monitor/scoreboard yet (Steps 4/5).
+// step2_env — minimal container: sequencer + driver.  No monitor/scoreboard.
 //-------------------------------------------------------------------------
 class step2_env extends uvm_env;
 
@@ -37,8 +37,6 @@ class step2_env extends uvm_env;
   axi_sequencer sequencer_h;
   axi_driver    driver_h;
 
-  // "virtual axi_if" — handle to the entire physical interface.
-  // The driver accesses vif.drv_cb.signame through this handle.
   virtual axi_if vif;
 
   function new(string name, uvm_component parent);
@@ -47,18 +45,13 @@ class step2_env extends uvm_env;
 
   function void build_phase(uvm_phase phase);
     super.build_phase(phase);
-
     sequencer_h = axi_sequencer::type_id::create("sequencer_h", this);
     driver_h    = axi_driver::type_id::create("driver_h", this);
 
-    // Retrieve the full interface handle from config_db.
     if (!uvm_config_db #(virtual axi_if)::get(this, "", "vif", vif)) begin
       `uvm_fatal("step2_env", "vif not found in config_db")
     end
-
-    // Pass it down to the driver via its hierarchical path.
     uvm_config_db #(virtual axi_if)::set(this, "driver_h", "vif", vif);
-
     `uvm_info("step2_env", "build done", UVM_MEDIUM)
   endfunction
 
@@ -105,10 +98,10 @@ class step2_smoke_test extends uvm_test;
       end
     join_none
 
-    // Wait 60 clock cycles (600 ns @ 100 MHz) — DUT takes ~170 ns with 0 wait states.
+    // Wait 60 clock cycles (600 ns @ 100 MHz).  DUT takes ~170 ns with 0 wait states.
     repeat (60) @(posedge tb_step2.axi_bus.aclk);
 
-    `uvm_info("step2_smoke_test", "Done - check SimVision for AW->W->B clean handshake", UVM_MEDIUM)
+    `uvm_info("step2_smoke_test", "Done - check SimVision for clean AW/W/B handshake", UVM_MEDIUM)
     phase.drop_objection(this);
   endtask
 
@@ -116,11 +109,34 @@ endclass : step2_smoke_test
 
 
 //-------------------------------------------------------------------------
-// Bootstrap — set the full interface handle before run_test() starts
-// constructing UVM components in their build_phase callbacks.
+// Top module: physical layer + bootstrap.  Classes above are visible here.
 //-------------------------------------------------------------------------
-initial begin
-  // Pass the full interface, not just a clocking block.
-  uvm_config_db #(virtual axi_if)::set(uvm_root::get(), "*", "vif", tb_step2.axi_bus);
-  run_test();
-end
+module tb_step2;
+
+  // 100 MHz clock.
+  logic aclk;
+  initial forever #5 aclk = ~aclk;
+
+  // Active-low reset: assert at t=0, release after 8 cycles.
+  logic aresetn;
+  initial begin
+    aresetn = 1'b0;
+    repeat (8) @(posedge aclk);
+    aresetn = 1'b1;
+  end
+
+  // AXI physical interface.
+  axi_if #(.ADDR_WIDTH(32), .DATA_WIDTH(32))
+         axi_bus (.aclk(aclk), .aresetn(aresetn));
+
+  // DUT.
+  axi_lite_mem_ctrl #(.ADDR_WIDTH(32), .DATA_WIDTH(32))
+                    dut (.axi(axi_bus.dut));
+
+  // Bootstrap: set vif in config_db BEFORE run_test() constructs the tree.
+  initial begin
+    uvm_config_db #(virtual axi_if)::set(uvm_root::get(), "*", "vif", tb_step2.axi_bus);
+    run_test();
+  end
+
+endmodule : tb_step2
