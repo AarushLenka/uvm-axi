@@ -65,11 +65,11 @@ class single_write_seq extends uvm_sequence #(axi_transaction);
 
     `uvm_info("single_write_seq", $sformatf("Starting write: addr=0x%h data=0x%h", tx.addr, tx.data), UVM_MEDIUM)
 
-    `uvm_info("SEQ", "calling start_item (blocks on sequencer grant)", UVM_HIGH)
+    `uvm_info("SEQ", "calling start_item (blocks on sequencer grant)", UVM_LOW)
     start_item(tx);
-    `uvm_info("SEQ", "start_item returned (grant OK) - calling finish_item (blocks on driver item_done)", UVM_HIGH)
+    `uvm_info("SEQ", "start_item returned (grant OK) - calling finish_item (blocks on driver item_done)", UVM_LOW)
     finish_item(tx);
-    `uvm_info("SEQ", "finish_item returned (driver did item_done)", UVM_HIGH)
+    `uvm_info("SEQ", "finish_item returned (driver did item_done)", UVM_LOW)
 
     `uvm_info("single_write_seq", $sformatf("Write done: resp=%b", tx.resp), UVM_MEDIUM)
   endtask

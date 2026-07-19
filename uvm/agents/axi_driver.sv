@@ -106,7 +106,7 @@ class axi_driver extends uvm_driver #(axi_transaction);
 
     super.run_phase(phase);  // empty/safe in uvm_component; returns immediately
 
-    `uvm_info("DRV", "run_phase ENTERED - about to drive 0s and enter get_next_item loop", UVM_HIGH)
+    `uvm_info("DRV", "run_phase ENTERED - about to drive 0s and enter get_next_item loop", UVM_LOW)
 
     // Drive everything to known 0 at start so post-reset state is clean.
     vif.drv_cb.awaddr  <= '0;
@@ -123,9 +123,9 @@ class axi_driver extends uvm_driver #(axi_transaction);
       // get_next_item blocks until a sequence's start_item/finish_item is
       // granted by the sequencer (which inherits uvm_sequencer_base::run_phase
       // grant machinery - see axi_sequencer.sv).  Standard blocking driver loop.
-      `uvm_info("DRV", "calling get_next_item (blocking until sequencer grants)", UVM_HIGH)
+      `uvm_info("DRV", "calling get_next_item (blocking until sequencer grants)", UVM_LOW)
       seq_item_port.get_next_item(req);
-      `uvm_info("DRV", "GOT item from sequencer - grant worked", UVM_HIGH)
+      `uvm_info("DRV", "GOT item from sequencer - grant worked", UVM_LOW)
 
       // Clone so the driver never mutates the sequence's original item and so
       // .resp can be written back on a copy the driver owns here.
@@ -138,9 +138,9 @@ class axi_driver extends uvm_driver #(axi_transaction);
 
       // item_done unblocks the sequence's finish_item() call and frees the
       // sequencer to grant the next item.
-      `uvm_info("DRV", "calling item_done", UVM_HIGH)
+      `uvm_info("DRV", "calling item_done", UVM_LOW)
       seq_item_port.item_done();
-      `uvm_info("DRV", "item_done returned", UVM_HIGH)
+      `uvm_info("DRV", "item_done returned", UVM_LOW)
 
       // Advisory idle gap between transactions (wait_state_hint cycles).
       repeat (tx.wait_state_hint) @(vif.drv_cb);
@@ -173,13 +173,13 @@ class axi_driver extends uvm_driver #(axi_transaction);
   //   deasserting.  Same with wvalid.  This is the bug that breaks AXI.
   //-----------------------------------------------------------------------
   task drive_write(axi_transaction tx);
-    `uvm_info("axi_driver", $sformatf("WRITE addr=0x%h data=0x%h strb=0b%b", tx.addr, tx.data, tx.strb), UVM_HIGH)
+    `uvm_info("axi_driver", $sformatf("WRITE addr=0x%h data=0x%h strb=0b%b", tx.addr, tx.data, tx.strb), UVM_LOW)
 
     // Phase 1: AW address handshake.
     // Wait one cycle for reset to fully settle before driving first transaction.
-    `uvm_info("DRV", "W-phase1: wait 1 cycle", UVM_HIGH)
+    `uvm_info("DRV", "W-phase1: wait 1 cycle", UVM_LOW)
     @(vif.drv_cb);
-    `uvm_info("DRV", "W-phase1: back from first @(drv_cb)", UVM_HIGH)
+    `uvm_info("DRV", "W-phase1: back from first @(drv_cb)", UVM_LOW)
 
     // Assert BREADY now and hold it through the whole transaction.  The DUT
     // will not lower BVALID until it sees BREADY high on a posedge where
@@ -194,9 +194,9 @@ class axi_driver extends uvm_driver #(axi_transaction);
     // Wait for slave to assert awready.  The wait() suspends this task until
     // the condition is true.  AXI rule: both VALID and READY must be high on
     // the SAME posedge for the handshake to complete.
-    `uvm_info("DRV", "W-phase1: wait awready", UVM_HIGH)
+    `uvm_info("DRV", "W-phase1: wait awready", UVM_LOW)
     wait (vif.drv_cb.awready === 1'b1);
-    `uvm_info("DRV", "W-phase1: awready seen", UVM_HIGH)
+    `uvm_info("DRV", "W-phase1: awready seen", UVM_LOW)
 
     // Advance one full clock edge before deasserting.  The handshake completed
     // on the edge where wait() resumed.  We deassert on the NEXT edge so the
@@ -215,9 +215,9 @@ class axi_driver extends uvm_driver #(axi_transaction);
     vif.drv_cb.wstrb   <= tx.strb;
     vif.drv_cb.wvalid  <= 1'b1;
 
-    `uvm_info("DRV", "W-phase2: wait wready", UVM_HIGH)
+    `uvm_info("DRV", "W-phase2: wait wready", UVM_LOW)
     wait (vif.drv_cb.wready === 1'b1);
-    `uvm_info("DRV", "W-phase2: wready seen", UVM_HIGH)
+    `uvm_info("DRV", "W-phase2: wready seen", UVM_LOW)
 
     @(vif.drv_cb);
     vif.drv_cb.wvalid  <= 1'b0;
@@ -227,9 +227,9 @@ class axi_driver extends uvm_driver #(axi_transaction);
     // Phase 3: B response - wait for slave to drive bvalid.
     // BREADY is already high (asserted at the top).  When BVALID rises, the
     // handshake completes on the next posedge where both are high.
-    `uvm_info("DRV", "W-phase3: wait bvalid", UVM_HIGH)
+    `uvm_info("DRV", "W-phase3: wait bvalid", UVM_LOW)
     wait (vif.drv_cb.bvalid === 1'b1);
-    `uvm_info("DRV", $sformatf("W-phase3: bvalid seen, bresp=%b", vif.drv_cb.bresp), UVM_HIGH)
+    `uvm_info("DRV", $sformatf("W-phase3: bvalid seen, bresp=%b", vif.drv_cb.bresp), UVM_LOW)
 
     // Capture response.  bresp is a clocking-block input sampled at the edge.
     tx.resp = vif.drv_cb.bresp;
@@ -240,11 +240,11 @@ class axi_driver extends uvm_driver #(axi_transaction);
     vif.drv_cb.bready  <= 1'b0;
 
     // Wait for bvalid to deassert (handshake fully settled before next transaction).
-    `uvm_info("DRV", "W-phase3: wait bvalid->0", UVM_HIGH)
+    `uvm_info("DRV", "W-phase3: wait bvalid->0", UVM_LOW)
     wait (vif.drv_cb.bvalid === 1'b0);
-    `uvm_info("DRV", "W-phase3: bvalid dropped", UVM_HIGH)
+    `uvm_info("DRV", "W-phase3: bvalid dropped", UVM_LOW)
 
-    `uvm_info("axi_driver", $sformatf("WRITE DONE resp=%b", tx.resp), UVM_HIGH)
+    `uvm_info("axi_driver", $sformatf("WRITE DONE resp=%b", tx.resp), UVM_LOW)
   endtask
 
   //-----------------------------------------------------------------------
@@ -252,7 +252,7 @@ class axi_driver extends uvm_driver #(axi_transaction);
   //   Added in Step 3 - stub here so Step 2 compilation succeeds.
   //-----------------------------------------------------------------------
   task drive_read(axi_transaction tx);
-    `uvm_info("axi_driver", "drive_read stub (Step 3)", UVM_HIGH)
+    `uvm_info("axi_driver", "drive_read stub (Step 3)", UVM_LOW)
     @(vif.drv_cb);
   endtask
 
