@@ -1,6 +1,6 @@
 //-------------------------------------------------------------------------
 // File: axi_sequencer.sv
-// Description: UVM sequencer — mediates between sequence and driver.
+// Description: UVM sequencer - mediates between sequence and driver.
 //
 // LEARNING GOALS:
 //   - Why uvm_sequencer is almost all boilerplate.
@@ -17,6 +17,15 @@
 //   single-lane (no out-of-order, no outstanding transactions, no transaction
 //   IDs).  Once you add those features in the full AXI4 case, the sequencer
 //   grows lock/arbitration logic.
+//
+// WHY NO run_phase OVERRIDE:
+//   uvm_sequencer#(REQ,RSP) inherits a run_phase from uvm_sequencer_base that
+//   runs the request/grant arbitration: it is what makes start_item() return
+//   a grant and what lets get_next_item() on the driver side pull the item.
+//   Overriding run_phase without calling super.run_phase (or replacing it with
+//   a bare raise/drop objection) REMOVES that machinery - the sequence then
+//   deadlocks in start_item waiting for a grant that never comes.  So we do
+//   NOT override run_phase here; we inherit the base behavior intact.
 //-------------------------------------------------------------------------
 
 `include "uvm_macros.svh"
@@ -30,28 +39,7 @@ class axi_sequencer extends uvm_sequencer #(axi_transaction);
     super.new(name, parent);
   endfunction
 
-  // WHY NOT super.run_phase(phase)?
-  //   uvm_sequencer::run_phase calls sequencer.run(), which fork-join's two
-  //   child threads: one manages the default sequence (blocks on semaphore),
-  //   one waits for sequences to start (blocks on m_sequencer_if).  Both children
-  //   are designed to run indefinitely in a real agent with an active driver
-  //   feeding items.  In a Step 2 smoke test the driver never calls
-  //   try_next_item() / item_done(), so the sequencer's internal processes
-  //   deadlock and the entire UVM phase tree hangs.
-  //
-  //   Fix: just keep the phase alive with a raise/drop objection.  The
-  //   sequencer has no work of its own to do in Step 2 — the connection to
-  //   the driver is already done in the env's connect_phase.
-  //
-  //   Real multi-agent testbenches call super.run_phase(phase) because their
-  //   agents have a running default sequence that processes requests via
-  //   item_done() events.  Here we are the sole sequencer with no default
-  //   sequence, so we skip it.
-  task run_phase(uvm_phase phase);
-    phase.raise_objection(this);
-    `uvm_info("axi_sequencer", "run_phase active - holding objection", UVM_MEDIUM)
-    // Block here keeping phase alive.  Dropping objection unblocks at phase end.
-    phase.drop_objection(this);
-  endtask
+  // Intentionally no run_phase override: inherit uvm_sequencer_base::run_phase
+  // so the grant/arbitration machinery runs and start_item() can complete.
 
 endclass : axi_sequencer

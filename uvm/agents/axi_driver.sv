@@ -1,10 +1,10 @@
 //-------------------------------------------------------------------------
 // File: axi_driver.sv
-// Description: UVM driver — translates transactions into pin wiggles.
+// Description: UVM driver - translates transactions into pin wiggles.
 //
 // LEARNING GOALS:
-//   - uvm_driver lifecycle: get_next_item → drive → item_done.
-//   - AXI4-Lite write handshake: AW phase → W phase → B phase.
+//   - uvm_driver lifecycle: get_next_item -> drive -> item_done.
+//   - AXI4-Lite write handshake: AW phase -> W phase -> B phase.
 //   - The ONE RULE that breaks simulations constantly (see below).
 //   - Why wait_state_hint is advisory, not enforced by the driver here.
 //
@@ -14,10 +14,10 @@
 //   wiggles interface pins according to protocol, then calls `item_done()`.
 //   Separating WHAT to send (sequence) from HOW to send it (driver) is what
 //   lets you reuse the same sequence against a different interface/protocol
-//   by swapping the driver — the sequence never changes.
+//   by swapping the driver - the sequence never changes.
 //
 // THE ONE AXI RULE THAT BREAKS EVERYTHING:
-//   AXI4-Lite is VALID/READY — NOT REQUEST/ACK.  The master drives VALID high
+//   AXI4-Lite is VALID/READY - NOT REQUEST/ACK.  The master drives VALID high
 //   and MUST HOLD IT HIGH until the slave drives READY high on the SAME CLOCK
 //   EDGE (the handshake completes when both are high simultaneously).
 //   If you deassert VALID before the handshake completes, the slave may have
@@ -33,15 +33,15 @@
 //     @(posedge clk);
 //     awvalid <= 1;
 //     wait (axi.awready);       // completes on posedge clk where both high
-//     @(posedge clk);           // advance one edge — handshake is DONE
+//     @(posedge clk);           // advance one edge - handshake is DONE
 //     awvalid <= 0;             // NOW safe to deassert
 //
 //   Same applies to wvalid/wready, bready, arvalid/arready, rready.
 //
-// HANDHSAKE SEQUENCE (WRITE):
+// HANDSHAKE SEQUENCE (WRITE):
 //   1. AW channel: master drives awaddr+awvalid; slave drives awready.
 //      Handshake completes when both high.  AW and W can arrive in either
-//      order — the DUT captures each independently and proceeds when both done.
+//      order - the DUT captures each independently and proceeds when both done.
 //   2. W channel:  master drives wdata+wstrb+wvalid; slave drives wready.
 //   3. B channel: slave drives bresp+bvalid; master drives bready.
 //
@@ -57,7 +57,7 @@ import uvm_pkg::*;
 
 class axi_driver extends uvm_driver #(axi_transaction);
 
-  // Pointer to the full virtual interface — set via config_db.
+  // Pointer to the full virtual interface - set via config_db.
   // The driver accesses clocking-block signals as vif.drv_cb.signame.
   virtual axi_if vif;
 
@@ -82,79 +82,86 @@ class axi_driver extends uvm_driver #(axi_transaction);
   endfunction
 
   //-----------------------------------------------------------------------
-  // run_phase: main loop.  Runs forever:
-  //   - Wait for sequencer to give us a transaction (seq_item_port.get_next_item).
-  //   - Decode is_write field.
-  //   - Execute the appropriate drive task.
-  //   - Return the item to the sequencer (item_done).
-  //   - Optionally idle (wait_state_hint).
+  // run_phase: canonical UVM driver loop.
+  //
+  //   super.run_phase(phase)   <- empty in uvm_component, returns immediately.
+  //                              Safe to call; keeps inheritance chain intact.
+  //
+  //   NO driver-owned objection.  The TEST owns the run_phase objection (raise
+  //   before starting the sequence, drop after).  If the driver raised its own
+  //   objection and a sequence never finished, the phase would never end.
+  //   Keeping objection lifetime in the test is the standard company pattern.
+  //
+  //   NO fork/join here.  The forever loop IS the driver process; the task body
+  //   itself is the thread the phasing scheduler spawns, and we block inside
+  //   get_next_item until an item arrives.  Forking an extra loop and returning
+  //   from run_phase immediately is a common mistake that lets the parent phase
+  //   think the driver finished early.
+  //
+  //   DECLARATION ORDER: Xcelium enforces decl-before-statement in this
+  //   non-ANSI task body, so `axi_transaction tx;` precedes any statement.
   //-----------------------------------------------------------------------
   task run_phase(uvm_phase phase);
-    // Local variable must precede all statements (Xcelium decl-before-stmt rule).
     axi_transaction tx;
 
-    // Keep phase alive while the forked drive process runs.
-    phase.raise_objection(this);
+    super.run_phase(phase);  // empty/safe in uvm_component; returns immediately
 
-    fork
-      begin : drive_loop
-        // Drive everything to known 0 at start.
-        vif.drv_cb.awaddr  <= '0;
-        vif.drv_cb.awvalid <= '0;
-        vif.drv_cb.wdata   <= '0;
-        vif.drv_cb.wstrb   <= '0;
-        vif.drv_cb.wvalid  <= '0;
-        vif.drv_cb.bready  <= '0;
-        vif.drv_cb.araddr  <= '0;
-        vif.drv_cb.arvalid <= '0';
-        vif.drv_cb.rready  <= '0;
+    // Drive everything to known 0 at start so post-reset state is clean.
+    vif.drv_cb.awaddr  <= '0;
+    vif.drv_cb.awvalid <= '0;
+    vif.drv_cb.wdata   <= '0;
+    vif.drv_cb.wstrb   <= '0;
+    vif.drv_cb.wvalid  <= '0;
+    vif.drv_cb.bready  <= '0;
+    vif.drv_cb.araddr  <= '0;
+    vif.drv_cb.arvalid <= '0;
+    vif.drv_cb.rready  <= '0;
 
-        forever begin
-          // get_next_item: blocks until a sequence calls start_item/finish_item.
-          // This is the standard blocking driver loop.  The fork keeps it
-          // concurrent with super_run_phase.  With the sequencer's super.run_phase
-          // replaced by raise/drop objection, there is no internal deadlock.
-          seq_item_port.get_next_item(req);
+    forever begin
+      // get_next_item blocks until a sequence's start_item/finish_item is
+      // granted by the sequencer (which inherits uvm_sequencer_base::run_phase
+      // grant machinery - see axi_sequencer.sv).  Standard blocking driver loop.
+      seq_item_port.get_next_item(req);
 
-          $cast(tx, req.clone());
+      // Clone so the driver never mutates the sequence's original item and so
+      // .resp can be written back on a copy the driver owns here.
+      $cast(tx, req.clone());
 
-          if (tx.is_write)
-            drive_write(tx);
-          else
-            drive_read(tx);
+      if (tx.is_write)
+        drive_write(tx);
+      else
+        drive_read(tx);
 
-          // Unblocks the sequence's finish_item() call.
-          seq_item_port.item_done();
+      // item_done unblocks the sequence's finish_item() call and frees the
+      // sequencer to grant the next item.
+      seq_item_port.item_done();
 
-          repeat (tx.wait_state_hint) @(vif.drv_cb);
-        end
-      end : drive_loop
-    join_none
-    // join_none: task returns immediately, forked block runs independently.
-    // phase.drop_objection is called by the test after repeat(60) cycles.
+      // Advisory idle gap between transactions (wait_state_hint cycles).
+      repeat (tx.wait_state_hint) @(vif.drv_cb);
+    end
   endtask
 
   //-----------------------------------------------------------------------
-  // drive_write: AW channel → W channel → B response.
+  // drive_write: AW channel -> W channel -> B response.
   //
   // STEP-BY-STEP PROTOCOL (for SimVision waveform review):
   //   T=0:  awaddr=addr, awvalid=1 set BEFORE posedge (via clocking skew #1).
   //         wdata=data, wstrb=strb, wvalid=1 set BEFORE posedge.
   //         bready=1 set BEFORE posedge (master ready for response).
-  //   T=1:  posedge clk — DUT samples AW + W channels.
+  //   T=1:  posedge clk - DUT samples AW + W channels.
   //         If DUT's internal state allows (not busy), it asserts:
   //           awready=1 (DUT captured AW address)
   //           wready=1  (DUT captured W data)
   //         The AXI rule: both valid and ready must be high on the SAME posedge.
   //   T=1:  After the posedge resolves, the handshake COMPLETES:
   //           axilite: both VALID and READY high at clock edge
-  //   T=2:  posedge — DUT enters response phase, later asserts bvalid.
+  //   T=2:  posedge - DUT enters response phase, later asserts bvalid.
   //         bvalid=1 arrives on some subsequent posedge.
   //   T=N:  Master sees bvalid=1, must hold bready=1 through that posedge.
   //         Handshake completes: bvalid & bready both high at posedge.
   //         Driver deasserts bready.
   //
-  // THE CRITICAL DETAIL: VALID STAYS HIGH UNTIL HANDHSAKE.
+  // THE CRITICAL DETAIL: VALID STAYS HIGH UNTIL HANDSHAKE.
   //   We do NOT deassert awvalid on the same cycle we see awready.
   //   We wait one full extra clock cycle AFTER seeing awready before
   //   deasserting.  Same with wvalid.  This is the bug that breaks AXI.
@@ -170,7 +177,7 @@ class axi_driver extends uvm_driver #(axi_transaction);
     // will not lower BVALID until it sees BREADY high on a posedge where
     // BVALID is also high.  If we never assert BREADY, the B handshake never
     // completes and the driver deadlocks waiting for BVALID to fall.  This is
-    // the single most common AXI driver bug — assert BREADY early, hold it.
+    // the single most common AXI driver bug - assert BREADY early, hold it.
     vif.drv_cb.bready  <= 1'b1;
 
     vif.drv_cb.awaddr  <= tx.addr;
@@ -191,7 +198,7 @@ class axi_driver extends uvm_driver #(axi_transaction);
     // Phase 2: W data + strobe handshake.
     // AW and W can complete in either order per AXI spec.  DUT captures each
     // independently and proceeds when both arrive.  We drive W immediately
-    // after AW completes, which is fine — if DUT already captured W first,
+    // after AW completes, which is fine - if DUT already captured W first,
     // the awaddr_valid flag gets set and it proceeds.
     @(vif.drv_cb);
     vif.drv_cb.wdata   <= tx.data;
@@ -205,7 +212,7 @@ class axi_driver extends uvm_driver #(axi_transaction);
     vif.drv_cb.wdata   <= '0;
     vif.drv_cb.wstrb   <= '0;
 
-    // Phase 3: B response — wait for slave to drive bvalid.
+    // Phase 3: B response - wait for slave to drive bvalid.
     // BREADY is already high (asserted at the top).  When BVALID rises, the
     // handshake completes on the next posedge where both are high.
     wait (vif.drv_cb.bvalid === 1'b1);
@@ -225,8 +232,8 @@ class axi_driver extends uvm_driver #(axi_transaction);
   endtask
 
   //-----------------------------------------------------------------------
-  // drive_read: AR channel → R response.
-  //   Added in Step 3 — stub here so Step 2 compilation succeeds.
+  // drive_read: AR channel -> R response.
+  //   Added in Step 3 - stub here so Step 2 compilation succeeds.
   //-----------------------------------------------------------------------
   task drive_read(axi_transaction tx);
     `uvm_info("axi_driver", "drive_read stub (Step 3)", UVM_HIGH)
