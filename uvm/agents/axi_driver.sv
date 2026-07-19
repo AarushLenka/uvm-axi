@@ -92,15 +92,12 @@ class axi_driver extends uvm_driver #(axi_transaction);
   task run_phase(uvm_phase phase);
     // Local variable must precede all statements (Xcelium decl-before-stmt rule).
     axi_transaction tx;
-    int timeout_cycles;
-    int idle_cycles;
 
     // Keep phase alive while the forked drive process runs.
-    // The test has already raised the phase objection; we just hold it.
     phase.raise_objection(this);
 
     fork
-      begin
+      begin : drive_loop
         // Drive everything to known 0 at start.
         vif.drv_cb.awaddr  <= '0;
         vif.drv_cb.awvalid <= '0;
@@ -109,47 +106,32 @@ class axi_driver extends uvm_driver #(axi_transaction);
         vif.drv_cb.wvalid  <= '0;
         vif.drv_cb.bready  <= '0;
         vif.drv_cb.araddr  <= '0;
-        vif.drv_cb.arvalid <= '0;
+        vif.drv_cb.arvalid <= '0';
         vif.drv_cb.rready  <= '0;
 
         forever begin
-          timeout_cycles = 0;
+          // get_next_item: blocks until a sequence calls start_item/finish_item.
+          // This is the standard blocking driver loop.  The fork keeps it
+          // concurrent with super_run_phase.  With the sequencer's super.run_phase
+          // replaced by raise/drop objection, there is no internal deadlock.
+          seq_item_port.get_next_item(req);
 
-          // try_next_item: non-blocking.  Returns null if no item granted yet.
-          // Loop polling until the sequence delivers an item or we timeout.
-          // The test's phase objection keeps this loop alive.
-          do begin
-            @(vif.drv_cb);
-            idle_cycles++;
-            timeout_cycles++;
-          end while ((seq_item_port.try_next_item(req) == null)
-                     && (timeout_cycles < 10000));
+          $cast(tx, req.clone());
 
-          if (timeout_cycles >= 10000) begin
-            `uvm_error("axi_driver", "timeout waiting for seq_item_port — deadlocked?")
-            phase.drop_objection(this);
-            disable drive_loop;
-          end
+          if (tx.is_write)
+            drive_write(tx);
+          else
+            drive_read(tx);
 
-          if (req != null) begin
-            $cast(tx, req.clone());
-            if (tx.is_write)
-              drive_write(tx);
-            else
-              drive_read(tx);
+          // Unblocks the sequence's finish_item() call.
+          seq_item_port.item_done();
 
-            // Unblocks the sequence's finish_item().
-            seq_item_port.item_done();
-
-            repeat (tx.wait_state_hint) @(vif.drv_cb);
-            idle_cycles = 0;
-          end
+          repeat (tx.wait_state_hint) @(vif.drv_cb);
         end
-      end
+      end : drive_loop
     join_none
-    // join_none: parent returns immediately.  The forked block runs concurrently.
-    // phase.drop_objection called in the fork above when done/timeout, or
-    // by the test's run_phase after repeat(60) cycles it drops the top-level objection.
+    // join_none: task returns immediately, forked block runs independently.
+    // phase.drop_objection is called by the test after repeat(60) cycles.
   endtask
 
   //-----------------------------------------------------------------------
