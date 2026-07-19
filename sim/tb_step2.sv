@@ -140,8 +140,13 @@ endclass : step2_smoke_test
 //-------------------------------------------------------------------------
 module tb_step2;
 
-  // 100 MHz clock.
-  logic aclk;
+  // 100 MHz clock.  MUST initialize aclk to 0: an uninit `logic` is X, and
+  // `~X == X`, so the clock would never produce a real 0->1 edge.  Every
+  // @(posedge aclk) in the design, clocking blocks, and driver would then
+  // hang forever and the whole sim deadlocks at t=0.  This was the real root
+  // cause of the Step 2 "hang after Starting write" - not the sequencer or
+  // driver (those were also fixed, but the clock masked whether they worked).
+  logic aclk = 1'b0;
   initial forever #5 aclk = ~aclk;
 
   // Active-low reset: assert at t=0, release after 8 cycles.
