@@ -60,6 +60,28 @@ class step2_env extends uvm_env;
     `uvm_info("step2_env", "build done", UVM_MEDIUM)
   endfunction
 
+  //-----------------------------------------------------------------------
+  // connect_phase: wire driver's seq_item_port to sequencer's seq_item_export.
+  //
+  // WHY THIS IS MISSING AND WHY IT MATTERS:
+  //   UVM TLM ports and exports are decoupled — a component has a port (put/get)
+  //   but nothing is connected until connect_phase runs.  The driver calls
+  //   seq_item_port.get_next_item(), which reads from the sequencer's
+  //   seq_item_export.  If they are not connected, m_if is NULL and the first
+  //   get_next_item() dereferences a null pointer (crash).
+  //
+  //   Normally the uvm_agent does this in its connect_phase:
+  //     driver.seq_item_port.connect(sequencer.seq_item_export);
+  //   Since we are not using an agent in Step 2, the env does it here.
+  //
+  //   connect_phase runs AFTER build_phase — children exist and have handles.
+  //-----------------------------------------------------------------------
+  function void connect_phase(uvm_phase phase);
+    super.connect_phase(phase);
+    driver_h.seq_item_port.connect(sequencer_h.seq_item_export);
+    `uvm_info("step2_env", "connect_phase done - seq_item_port wired to sequencer", UVM_MEDIUM)
+  endfunction
+
 endclass : step2_env
 
 
