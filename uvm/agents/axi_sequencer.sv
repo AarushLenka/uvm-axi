@@ -30,10 +30,28 @@ class axi_sequencer extends uvm_sequencer #(axi_transaction);
     super.new(name, parent);
   endfunction
 
-  // Basic run-time phase — no custom behavior needed for AXI4-Lite.
-  // The sequencer runs forever, ready to accept sequences started on it.
+  // WHY NOT super.run_phase(phase)?
+  //   uvm_sequencer::run_phase calls sequencer.run(), which fork-join's two
+  //   child threads: one manages the default sequence (blocks on semaphore),
+  //   one waits for sequences to start (blocks on m_sequencer_if).  Both children
+  //   are designed to run indefinitely in a real agent with an active driver
+  //   feeding items.  In a Step 2 smoke test the driver never calls
+  //   try_next_item() / item_done(), so the sequencer's internal processes
+  //   deadlock and the entire UVM phase tree hangs.
+  //
+  //   Fix: just keep the phase alive with a raise/drop objection.  The
+  //   sequencer has no work of its own to do in Step 2 — the connection to
+  //   the driver is already done in the env's connect_phase.
+  //
+  //   Real multi-agent testbenches call super.run_phase(phase) because their
+  //   agents have a running default sequence that processes requests via
+  //   item_done() events.  Here we are the sole sequencer with no default
+  //   sequence, so we skip it.
   task run_phase(uvm_phase phase);
-    super.run_phase(phase);
+    phase.raise_objection(this);
+    `uvm_info("axi_sequencer", "run_phase active - holding objection", UVM_MEDIUM)
+    // Block here keeping phase alive.  Dropping objection unblocks at phase end.
+    phase.drop_objection(this);
   endtask
 
 endclass : axi_sequencer
