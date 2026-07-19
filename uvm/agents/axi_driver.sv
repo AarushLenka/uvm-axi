@@ -90,50 +90,47 @@ class axi_driver extends uvm_driver #(axi_transaction);
   //   - Optionally idle (wait_state_hint).
   //-----------------------------------------------------------------------
   task run_phase(uvm_phase phase);
-    // Local declarations MUST precede all statements (Xcelium is strict about
-    // decl-before-stmt in non-ANSI task bodies).  `tx` is the reusable clone
-    // handle, refreshed on every loop iteration inside the forever block below.
+    // Local variable must precede all statements (Xcelium decl-before-stmt rule).
     axi_transaction tx;
 
+    // super.run_phase blocks while the UVM phase objection system runs.
+    // All sequencer/DUT behavior must happen in a fork so it runs concurrently.
     super.run_phase(phase);
 
-    // Hold *valid low until the first transaction arrives.  The clocking
-    // block defaults outputs to 'z but we want explicit 0 at start.
-    vif.drv_cb.awaddr  <= '0;
-    vif.drv_cb.awvalid <= '0;
-    vif.drv_cb.wdata   <= '0;
-    vif.drv_cb.wstrb   <= '0;
-    vif.drv_cb.wvalid  <= '0;
-    vif.drv_cb.bready  <= '0;
-    vif.drv_cb.araddr  <= '0;
-    vif.drv_cb.arvalid <= '0;
-    vif.drv_cb.rready  <= '0;
+    fork
+      begin
+        // Drive everything to known 0 before the first transaction arrives.
+        vif.drv_cb.awaddr  <= '0;
+        vif.drv_cb.awvalid <= '0;
+        vif.drv_cb.wdata   <= '0;
+        vif.drv_cb.wstrb   <= '0;
+        vif.drv_cb.wvalid  <= '0;
+        vif.drv_cb.bready  <= '0;
+        vif.drv_cb.araddr  <= '0;
+        vif.drv_cb.arvalid <= '0;
+        vif.drv_cb.rready  <= '0;
 
-    forever begin
-      // get_next_item: blocks until a sequence calls start_item/finish_item.
-      // Returns a handle to the next transaction item.
-      seq_item_port.get_next_item(req);
+        forever begin
+          // get_next_item: blocks until a sequence calls start_item/finish_item.
+          seq_item_port.get_next_item(req);
 
-      // Clone so the driver can mutate fields (e.g. fill in resp) without
-      // corrupting the original in the sequence's queue.
-      $cast(tx, req.clone());
+          // Clone so the driver can mutate fields (e.g. fill in resp) without
+          // corrupting the item in the sequence's queue.
+          $cast(tx, req.clone());
 
-      // Drive whichever channel the transaction describes.
-      if (tx.is_write)
-        drive_write(tx);
-      else
-        drive_read(tx);   // added in Step 3; stub here so compiles
+          if (tx.is_write)
+            drive_write(tx);
+          else
+            drive_read(tx);
 
-      // Return item to sequencer.  Tells the sequence "driver is done."
-      // After item_done(), the sequence can call finish_item().
-      seq_item_port.item_done();
+          // Unblocks the sequence's finish_item() call.
+          seq_item_port.item_done();
 
-      // Advisory idle between transactions.
-      repeat (tx.wait_state_hint) @(vif.drv_cb);
-
-      // Consume any pending items (sequences can pre-put multiple items).
-      // For now sequences are simple — one item at a time.
-    end
+          // Advisory idle between transactions.
+          repeat (tx.wait_state_hint) @(vif.drv_cb);
+        end
+      end
+    join
   endtask
 
   //-----------------------------------------------------------------------
