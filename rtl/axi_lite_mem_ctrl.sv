@@ -156,13 +156,16 @@ module axi_lite_mem_ctrl
       //-------------------------------------------------------------------
       // WRITE PATH
       // AXI4-Lite permits the AW and W channels to complete in either order.
-      // Capture each phase independently; when both are captured, compute
-      // the decoded response and enter the wait-state delay / response phase.
+      // Capture each phase independently into sticky flags that are cleared
+      // ONLY when the write commits - NOT every cycle.  Earlier code
+      // defaulted `awaddr_valid <= 0` / `wdata_valid <= 0` each cycle, which
+      // destroyed a just-captured address phase on the very next cycle if W
+      // had not yet arrived, so AW-before-W (a legal AXI ordering) never
+      // committed and BVALID never asserted.  Only the concurrent AW+W
+      // smoke pattern worked, which masked the bug.
       //-------------------------------------------------------------------
       if (!write_active) begin
-        awaddr_valid <= 1'b0;
-        wdata_valid  <= 1'b0;
-
+        // Set (do NOT default-clear) the capture flags on each handshake.
         if (axi.awvalid && axi.awready) begin
           awaddr_captured <= axi.awaddr;
           awaddr_valid    <= 1'b1;
@@ -174,6 +177,8 @@ module axi_lite_mem_ctrl
           wdata_valid    <= 1'b1;
         end
 
+        // Commit only when BOTH phases are captured (either order).  Bits are
+        // cleared HERE, on commit - never defaulted low each cycle.
         if (awaddr_valid && wdata_valid) begin
           decode_write(awaddr_captured, wdata_captured, wstrb_captured, write_resp);
           write_wait   <= cfg_wait_states;
