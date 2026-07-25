@@ -22,7 +22,7 @@
 //   member of axi_pkg (axi_pkg::axi_transaction, axi_pkg::axi_driver, ...).
 //   Include order matters: transaction first (everything depends on it),
 //   then sequencer/driver/monitor, then agent (which references those
-//   children), then env components, then sequences.
+//   children), then env components, then sequences, then tests.
 //
 //   NOTE on the per-file `import uvm_pkg::*` / `include uvm_macros.svh`:
 //   each class file keeps its own import/include at the top.  When pasted
@@ -48,5 +48,6 @@ package axi_pkg;
   `include "uvm/seqlib/single_write_seq.sv"
   `include "uvm/seqlib/single_read_seq.sv"
   `include "uvm/seqlib/single_write_read_seq.sv"
+  `include "uvm/tests/axi_test_lib.sv"
 
 endpackage : axi_pkg
