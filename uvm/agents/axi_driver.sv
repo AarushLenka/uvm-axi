@@ -264,11 +264,52 @@ class axi_driver extends uvm_driver #(axi_transaction);
 
   //-----------------------------------------------------------------------
   // drive_read: AR channel -> R response.
-  //   Added in Step 3 - stub here so Step 2 compilation succeeds.
+  //
+  // AXI4-Lite read has two channels:
+  //   1. AR: master sends address with ARVALID, slave accepts with ARREADY.
+  //   2. R : slave returns RDATA/RRESP with RVALID, master accepts with RREADY.
+  //
+  // Same VALID/READY rule as writes:
+  //   ARVALID stays high until ARREADY is seen on a clock edge.
+  //   RREADY is asserted before waiting for RVALID and held through the
+  //   RVALID/RREADY edge so the slave can retire the response.
   //-----------------------------------------------------------------------
   task drive_read(axi_transaction tx);
-    `uvm_info("axi_driver", "drive_read stub (Step 3)", UVM_LOW)
+    `uvm_info("axi_driver", $sformatf("READ addr=0x%h", tx.addr), UVM_LOW)
+
     @(vif.drv_cb);
+
+    // Be ready for the data response before issuing AR.  This keeps the
+    // response phase simple: once the DUT raises RVALID, the handshake can
+    // complete immediately on a clock edge where RREADY is already high.
+    vif.drv_cb.rready  <= 1'b1;
+    vif.drv_cb.araddr  <= tx.addr;
+    vif.drv_cb.arvalid <= 1'b1;
+
+    `uvm_info("DRV", "R-phase1: wait arready", UVM_LOW)
+    wait (vif.drv_cb.arready === 1'b1);
+    `uvm_info("DRV", "R-phase1: arready seen", UVM_LOW)
+
+    @(vif.drv_cb);
+    vif.drv_cb.arvalid <= 1'b0;
+    vif.drv_cb.araddr  <= '0;
+
+    `uvm_info("DRV", "R-phase2: wait rvalid", UVM_LOW)
+    wait (vif.drv_cb.rvalid === 1'b1);
+    `uvm_info("DRV", $sformatf("R-phase2: rvalid seen, rdata=0x%h rresp=%b",
+                                vif.drv_cb.rdata, vif.drv_cb.rresp), UVM_LOW)
+
+    tx.data = vif.drv_cb.rdata;
+    tx.resp = vif.drv_cb.rresp;
+
+    @(vif.drv_cb);
+    vif.drv_cb.rready <= 1'b0;
+
+    `uvm_info("DRV", "R-phase2: wait rvalid->0", UVM_LOW)
+    wait (vif.drv_cb.rvalid === 1'b0);
+    `uvm_info("DRV", "R-phase2: rvalid dropped", UVM_LOW)
+
+    `uvm_info("axi_driver", $sformatf("READ DONE data=0x%h resp=%b", tx.data, tx.resp), UVM_LOW)
   endtask
 
 endclass : axi_driver

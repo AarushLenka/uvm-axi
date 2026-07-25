@@ -223,7 +223,7 @@ module axi_lite_mem_ctrl
           read_wait       <= cfg_wait_states;
           read_active     <= 1'b1;
           if (cfg_wait_states == 8'd0) begin
-            decode_read(araddr_captured, read_data, read_resp);
+            decode_read(axi.araddr, read_data, read_resp);
             rvalid_reg <= 1'b1;
           end
         end

@@ -37,8 +37,10 @@ package axi_pkg;
   `include "uvm/seqlib/axi_transaction.sv"
   `include "uvm/agents/axi_sequencer.sv"
   `include "uvm/agents/axi_driver.sv"
+  `include "uvm/agents/axi_agent.sv"
   `include "uvm/seqlib/axi_base_seq.sv"
   `include "uvm/seqlib/reset_seq.sv"
   `include "uvm/seqlib/single_write_seq.sv"
+  `include "uvm/seqlib/single_write_read_seq.sv"
 
 endpackage : axi_pkg
