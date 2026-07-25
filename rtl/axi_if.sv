@@ -39,24 +39,26 @@ interface axi_if #(parameter int ADDR_WIDTH = 32,
   //   to the clock, do I drive or sample these signals?".
   //
   // WHY TWO SEPARATE BLOCKS (drv_cb vs mon_cb)?
-  //   The driver needs to push values *before* the clock edge so the DUT
-  //   receives clean, stable inputs at setup time.  The monitor needs to
-  //   sample values *after* the edge so the DUT has finished reacting and
-  //   all delta-cycle updates have settled.  One block cannot satisfy both
-  //   requirements, so they are split.
+  //   The driver writes through a clocking block so its assignments happen in
+  //   a controlled clocking-block output region, not in the same active region
+  //   as DUT flops.  With output #1, a value assigned after one clocking event
+  //   is driven 1 ns after that event and is stable for the DUT at the next
+  //   posedge.  The monitor samples through a separate block so it observes the
+  //   stable bus values for a clock edge without racing driver/DUT updates.
   //
   // WHAT IS SKEW?
-  //   "output #1ns" in a clocking block means the driver writes the signal
-  //   1ns before the active clock edge.  "input #1step" means the monitor
-  //   samples the signal one scheduler time step after the active edge,
-  //   which is after all zero-delay assignments in the same time slot.
+  //   "output #1" in a clocking block means the driver writes the signal 1 ns
+  //   after the clocking event.  "input #1step" means the monitor samples the
+  //   signal one scheduler time step before the clocking event, i.e. the value
+  //   that was stable going into the edge.  This is exactly the value a flop
+  //   would use for a synchronous handshake decision.
   //
   // WHAT BREAKS IF THIS IS WRONG?
-  //   If the driver drives too late (zero skew), the DUT may sample a
-  //   stale value or a mid-transition value, causing non-deterministic
-  //   handshake failures that look like DUT bugs but are testbench race
-  //   conditions.  If the monitor samples too early, it may record the
-  //   previous cycle's values and report phantom protocol errors.
+  //   If the driver and DUT update/sample in the same scheduler region, you can
+  //   get non-deterministic handshake failures that look like DUT bugs but are
+  //   testbench race conditions.  If the monitor samples in a racy region, it
+  //   may record values changed by the testbench after the edge instead of the
+  //   values that formed the actual handshake at the edge.
   //-----------------------------------------------------------------------
 
   // Write address channel
@@ -88,9 +90,10 @@ interface axi_if #(parameter int ADDR_WIDTH = 32,
 
   //-----------------------------------------------------------------------
   // drv_cb : used by the UVM driver to drive stimulus into the DUT.
-  //   output skew is set to #1 (default time unit).  Inputs like *READY
-  //   are read on the active edge so the driver can decide when to
-  //   complete a handshake.
+  //   Output skew is set to #1, so assignments made on a clocking event are
+  //   driven 1 ns later and then remain stable for the next DUT sampling edge.
+  //   Inputs like *READY are sampled by the clocking block so the driver can
+  //   decide when a handshake completed.
   //-----------------------------------------------------------------------
   clocking drv_cb @(posedge aclk);
     output #1 awaddr;
@@ -118,8 +121,9 @@ interface axi_if #(parameter int ADDR_WIDTH = 32,
 
   //-----------------------------------------------------------------------
   // mon_cb : used by the UVM monitor to reconstruct transactions.
-  //   #1step means sample one scheduler step after the posedge, after the
-  //   DUT and driver have settled their outputs for the cycle.
+  //   #1step means sample the stable value immediately before the posedge.  For
+  //   synchronous protocols, that is the value participating in the posedge
+  //   handshake, without racing updates scheduled after the edge.
   //-----------------------------------------------------------------------
   clocking mon_cb @(posedge aclk);
     input #1step awaddr;

@@ -109,24 +109,44 @@ class step2_smoke_test extends uvm_test;
   endfunction
 
   task run_phase(uvm_phase phase);
+    single_write_seq seq;
+    bit              seq_done;
+
     super.run_phase(phase);
     phase.raise_objection(this);
 
+    // Do not start protocol traffic during reset.  READY may be high while the
+    // DUT flops are held in reset, but that is not a meaningful AXI transfer:
+    // the DUT will ignore the beat and no B response will ever be generated.
+    wait (tb_step2.axi_bus.aresetn === 1'b1);
+    repeat (2) @(posedge tb_step2.axi_bus.aclk);
+
     `uvm_info("step2_smoke_test", "Starting single_write_seq", UVM_MEDIUM)
+
+    seq_done = 1'b0;
+    seq = single_write_seq::type_id::create("seq");
+    seq.write_addr = 32'h0000_0000;
+    seq.write_data = 32'hDEAD_BEEF;
+    seq.write_strb = 4'b1111;
+    seq.wait_hint  = 0;
 
     fork
       begin
-        single_write_seq seq = single_write_seq::type_id::create("seq");
-        seq.write_addr = 32'h0000_0000;
-        seq.write_data = 32'hDEAD_BEEF;
-        seq.write_strb = 4'b1111;
-        seq.wait_hint  = 0;
         seq.start(env_h.sequencer_h);
+        seq_done = 1'b1;
       end
-    join_none
+      begin
+        // Timeout is intentionally tied to sequence completion, not just wall
+        // time.  A fixed delay can hide a stuck driver: the test drops its
+        // objection while finish_item() is still blocked waiting for item_done().
+        repeat (100) @(posedge tb_step2.axi_bus.aclk);
+      end
+    join_any
+    disable fork;
 
-    // Wait 60 clock cycles (600 ns @ 100 MHz).  DUT takes ~170 ns with 0 wait states.
-    repeat (60) @(posedge tb_step2.axi_bus.aclk);
+    if (!seq_done) begin
+      `uvm_error("step2_smoke_test", "single_write_seq timed out before driver item_done; check AW/W/B handshake")
+    end
 
     `uvm_info("step2_smoke_test", "Done - check SimVision for clean AW/W/B handshake", UVM_MEDIUM)
     phase.drop_objection(this);

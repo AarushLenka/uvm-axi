@@ -87,6 +87,13 @@ class axi_driver extends uvm_driver #(axi_transaction);
   //   super.run_phase(phase)   <- empty in uvm_component, returns immediately.
   //                              Safe to call; keeps inheritance chain intact.
   //
+  //   RESET DISCIPLINE:
+  //   The driver must not treat READY high during reset as a real AXI
+  //   handshake.  The DUT's sequential state is being reset, so any AW/W beat
+  //   presented before aresetn rises is ignored by the DUT even if combinational
+  //   READY happens to read as 1.  Wait for reset release before pulling items
+  //   from the sequencer.
+  //
   //   NO driver-owned objection.  The TEST owns the run_phase objection (raise
   //   before starting the sequence, drop after).  If the driver raised its own
   //   objection and a sequence never finished, the phase would never end.
@@ -119,6 +126,10 @@ class axi_driver extends uvm_driver #(axi_transaction);
     vif.drv_cb.arvalid <= '0;
     vif.drv_cb.rready  <= '0;
 
+    wait (vif.aresetn === 1'b1);
+    @(vif.drv_cb);
+    `uvm_info("DRV", "reset released - driver ready for sequence items", UVM_LOW)
+
     forever begin
       // get_next_item blocks until a sequence's start_item/finish_item is
       // granted by the sequencer (which inherits uvm_sequencer_base::run_phase
@@ -127,9 +138,12 @@ class axi_driver extends uvm_driver #(axi_transaction);
       seq_item_port.get_next_item(req);
       `uvm_info("DRV", "GOT item from sequencer - grant worked", UVM_LOW)
 
-      // Clone so the driver never mutates the sequence's original item and so
-      // .resp can be written back on a copy the driver owns here.
-      $cast(tx, req.clone());
+      // Use the sequencer-provided item handle directly.  The sequence is
+      // blocked inside finish_item() until this driver calls item_done(), so it
+      // is safe for the driver to populate response fields on the same object.
+      // If we cloned here, tx.resp would update only the private copy and the
+      // sequence would still print X after finish_item() returned.
+      tx = req;
 
       if (tx.is_write)
         drive_write(tx);
@@ -151,16 +165,17 @@ class axi_driver extends uvm_driver #(axi_transaction);
   // drive_write: AW channel -> W channel -> B response.
   //
   // STEP-BY-STEP PROTOCOL (for SimVision waveform review):
-  //   T=0:  awaddr=addr, awvalid=1 set BEFORE posedge (via clocking skew #1).
-  //         wdata=data, wstrb=strb, wvalid=1 set BEFORE posedge.
-  //         bready=1 set BEFORE posedge (master ready for response).
-  //   T=1:  posedge clk - DUT samples AW + W channels.
-  //         If DUT's internal state allows (not busy), it asserts:
-  //           awready=1 (DUT captured AW address)
-  //           wready=1  (DUT captured W data)
-  //         The AXI rule: both valid and ready must be high on the SAME posedge.
-  //   T=1:  After the posedge resolves, the handshake COMPLETES:
-  //           axilite: both VALID and READY high at clock edge
+  //   T=0:  driver assigns awaddr/awvalid/bready through drv_cb.  With this
+  //         interface's output #1 skew, those signals are driven 1 ns after the
+  //         current clocking event and are stable before the next posedge.
+  //   T=1:  next posedge clk - DUT samples the AW channel.
+  //         If DUT's internal state allows (not busy), awready=1 means the DUT
+  //         captured the AW address.  The same rule is applied later to WVALID
+  //         and WREADY when this driver sends the data phase.
+  //         AXI rule: a channel handshakes only when that channel's VALID and
+  //         READY are high on the SAME posedge.
+  //   T=1:  The handshake COMPLETES when both VALID and READY are high at that
+  //         same clock edge.
   //   T=2:  posedge - DUT enters response phase, later asserts bvalid.
   //         bvalid=1 arrives on some subsequent posedge.
   //   T=N:  Master sees bvalid=1, must hold bready=1 through that posedge.

@@ -250,13 +250,17 @@ module axi_lite_mem_ctrl
   //   driver).  Holding BVALID/RVALID in registered form guarantees they stay
   //   high until the handshake completes, even if internal state changes.
   //------------------------------------------------------------------------
-  assign axi.awready = !write_active && !awaddr_valid;
-  assign axi.wready  = !write_active && !wdata_valid;
+  // During reset, do not advertise acceptance of AXI beats.  This prevents a
+  // master/driver from seeing READY high while the sequential write-capture
+  // flops are being held reset, which would create a "handshake" the DUT cannot
+  // actually remember.
+  assign axi.awready = axi.aresetn && !write_active && !awaddr_valid;
+  assign axi.wready  = axi.aresetn && !write_active && !wdata_valid;
 
   assign axi.bvalid  = bvalid_reg;
   assign axi.bresp   = write_resp;
 
-  assign axi.arready = !read_active;
+  assign axi.arready = axi.aresetn && !read_active;
   assign axi.rvalid  = rvalid_reg;
   assign axi.rdata   = read_data;
   assign axi.rresp   = read_resp;
