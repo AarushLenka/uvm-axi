@@ -137,7 +137,10 @@ class step4_monitor_smoke_test extends uvm_test;
 
     seq_done = 1'b0;
     seq = single_write_read_seq::type_id::create("seq");
-    seq.write_addr = 32'h0000_0004;
+    // Avoid register 1 at address 0x4: its low byte programs cfg_wait_states.
+    // Writing 0x1234_ABCD there would set 205 wait states and make this smoke
+    // test timeout before the read response appears.
+    seq.write_addr = 32'h0000_0008;
     seq.write_data = 32'h1234_ABCD;
     seq.write_strb = 4'b1111;
     seq.wait_hint  = 0;
