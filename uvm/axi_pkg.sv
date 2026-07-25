@@ -41,6 +41,7 @@ package axi_pkg;
   `include "uvm/agents/axi_monitor.sv"
   `include "uvm/agents/axi_agent.sv"
   `include "uvm/env/axi_scoreboard.sv"
+  `include "uvm/env/axi_coverage.sv"
   `include "uvm/env/axi_env.sv"
   `include "uvm/seqlib/axi_base_seq.sv"
   `include "uvm/seqlib/reset_seq.sv"
