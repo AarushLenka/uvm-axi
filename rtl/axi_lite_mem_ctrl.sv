@@ -15,7 +15,12 @@
 //   0x0000_0000 - 0x0000_0FFF : register bank (4 KB, 32 x 32-bit regs)
 //   0x0001_0000 - 0x0001_0FFF : SRAM        (4 KB, 256 x 32-bit words)
 //   all other addresses       : SLVERR
+//
+// TIMESTAMP: `timescale first so this module has a time unit.  Xcelium aborts
+// elaboration (CUMSTS) when modules without a timescale are mixed with ones
+// that have it.
 //-------------------------------------------------------------------------
+`timescale 1ns/1ps
 
 module axi_lite_mem_ctrl
 #(
@@ -59,8 +64,16 @@ module axi_lite_mem_ctrl
   logic                  rvalid_reg;
   logic [7:0]            read_wait;
 
+  // Reset-qualifier for cfg_wait_states.  On the clock edge immediately after
+  // reset releases the foreach reg_file NBA may not have settled yet, so
+  // cfg_wait_states could read as X and make bvalid_reg become X, causing the
+  // response phase to stall indefinitely.  Qualifying with the flop's delayed
+  // aresetn forces cfg_wait_states to 0 during the unsettled window.
+  logic aresetn_q;
+  always_ff @(posedge axi.aclk) aresetn_q <= axi.aresetn;
+
   // Wait-state source: register 1 bits [7:0].  Defaults to 0 after reset.
-  wire [7:0] cfg_wait_states = reg_file[1][7:0];
+  wire [7:0] cfg_wait_states = aresetn_q ? reg_file[1][7:0] : 8'd0;
 
   //-----------------------------------------------------------------------
   // Helper: perform a write decode and return the AXI response.
@@ -151,13 +164,16 @@ module axi_lite_mem_ctrl
       //-------------------------------------------------------------------
       // WRITE PATH
       // AXI4-Lite permits the AW and W channels to complete in either order.
-      // Capture each phase independently; when both are captured, compute
-      // the decoded response and enter the wait-state delay / response phase.
+      // Capture each phase independently into sticky flags that are cleared
+      // ONLY when the write commits - NOT every cycle.  Earlier code
+      // defaulted `awaddr_valid <= 0` / `wdata_valid <= 0` each cycle, which
+      // destroyed a just-captured address phase on the very next cycle if W
+      // had not yet arrived, so AW-before-W (a legal AXI ordering) never
+      // committed and BVALID never asserted.  Only the concurrent AW+W
+      // smoke pattern worked, which masked the bug.
       //-------------------------------------------------------------------
       if (!write_active) begin
-        awaddr_valid <= 1'b0;
-        wdata_valid  <= 1'b0;
-
+        // Set (do NOT default-clear) the capture flags on each handshake.
         if (axi.awvalid && axi.awready) begin
           awaddr_captured <= axi.awaddr;
           awaddr_valid    <= 1'b1;
@@ -169,6 +185,8 @@ module axi_lite_mem_ctrl
           wdata_valid    <= 1'b1;
         end
 
+        // Commit only when BOTH phases are captured (either order).  Bits are
+        // cleared HERE, on commit - never defaulted low each cycle.
         if (awaddr_valid && wdata_valid) begin
           decode_write(awaddr_captured, wdata_captured, wstrb_captured, write_resp);
           write_wait   <= cfg_wait_states;
@@ -232,13 +250,17 @@ module axi_lite_mem_ctrl
   //   driver).  Holding BVALID/RVALID in registered form guarantees they stay
   //   high until the handshake completes, even if internal state changes.
   //------------------------------------------------------------------------
-  assign axi.awready = !write_active && !awaddr_valid;
-  assign axi.wready  = !write_active && !wdata_valid;
+  // During reset, do not advertise acceptance of AXI beats.  This prevents a
+  // master/driver from seeing READY high while the sequential write-capture
+  // flops are being held reset, which would create a "handshake" the DUT cannot
+  // actually remember.
+  assign axi.awready = axi.aresetn && !write_active && !awaddr_valid;
+  assign axi.wready  = axi.aresetn && !write_active && !wdata_valid;
 
   assign axi.bvalid  = bvalid_reg;
   assign axi.bresp   = write_resp;
 
-  assign axi.arready = !read_active;
+  assign axi.arready = axi.aresetn && !read_active;
   assign axi.rvalid  = rvalid_reg;
   assign axi.rdata   = read_data;
   assign axi.rresp   = read_resp;
