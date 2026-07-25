@@ -4,7 +4,13 @@
 //
 // HOW TO COMPILE:
 //   rm -rf xcelium.d INCA_libs
-//   xrun -uvm -f flist_step6.sv -l sim/logs/tb_step6.log +UVM_TESTNAME=step6_coverage_smoke_test
+//   xrun -uvm -coverage all -f flist_step6.sv -l sim/logs/tb_step6.log +UVM_TESTNAME=step6_coverage_smoke_test
+//
+// WHY -coverage all:
+//   Xcelium does not enable covergroup sampling by default.  Without a coverage
+//   switch it prints COVNSM, accepts sample() calls, but reports 0.00% from
+//   get_inst_coverage().  The coverage subscriber is still connected, but the
+//   simulator is not recording the covergroup bins.
 //
 // WHAT THIS CHECKS:
 //   The env now has scoreboard and coverage connected to the same monitor

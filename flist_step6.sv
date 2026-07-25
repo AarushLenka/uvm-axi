@@ -1,6 +1,6 @@
 // Step 6 file list.  Compile from repo root:
 //   rm -rf xcelium.d INCA_libs
-//   xrun -uvm -f flist_step6.sv -l sim/logs/tb_step6.log +UVM_TESTNAME=step6_coverage_smoke_test
+//   xrun -uvm -coverage all -f flist_step6.sv -l sim/logs/tb_step6.log +UVM_TESTNAME=step6_coverage_smoke_test
 //
 // +incdir+. lets axi_pkg.sv resolve its `include "uvm/seqlib/..." paths.
 
