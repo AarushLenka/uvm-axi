@@ -21,7 +21,8 @@
 //   the file contents verbatim inside the package, so each class becomes a
 //   member of axi_pkg (axi_pkg::axi_transaction, axi_pkg::axi_driver, ...).
 //   Include order matters: transaction first (everything depends on it),
-//   then sequencer + driver, then sequences.
+//   then sequencer/driver/monitor, then agent (which references those
+//   children), then sequences.
 //
 //   NOTE on the per-file `import uvm_pkg::*` / `include uvm_macros.svh`:
 //   each class file keeps its own import/include at the top.  When pasted
@@ -37,6 +38,7 @@ package axi_pkg;
   `include "uvm/seqlib/axi_transaction.sv"
   `include "uvm/agents/axi_sequencer.sv"
   `include "uvm/agents/axi_driver.sv"
+  `include "uvm/agents/axi_monitor.sv"
   `include "uvm/agents/axi_agent.sv"
   `include "uvm/seqlib/axi_base_seq.sv"
   `include "uvm/seqlib/reset_seq.sv"
