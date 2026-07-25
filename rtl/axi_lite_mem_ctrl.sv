@@ -64,8 +64,16 @@ module axi_lite_mem_ctrl
   logic                  rvalid_reg;
   logic [7:0]            read_wait;
 
+  // Reset-qualifier for cfg_wait_states.  On the clock edge immediately after
+  // reset releases the foreach reg_file NBA may not have settled yet, so
+  // cfg_wait_states could read as X and make bvalid_reg become X, causing the
+  // response phase to stall indefinitely.  Qualifying with the flop's delayed
+  // aresetn forces cfg_wait_states to 0 during the unsettled window.
+  logic aresetn_q;
+  always_ff @(posedge axi.aclk) aresetn_q <= axi.aresetn;
+
   // Wait-state source: register 1 bits [7:0].  Defaults to 0 after reset.
-  wire [7:0] cfg_wait_states = reg_file[1][7:0];
+  wire [7:0] cfg_wait_states = aresetn_q ? reg_file[1][7:0] : 8'd0;
 
   //-----------------------------------------------------------------------
   // Helper: perform a write decode and return the AXI response.
